@@ -1,9 +1,10 @@
-// IORegNode.swift — Data model for the IORegistry tree
+// IORegNode.swift - Data model for the IORegistry tree
 import Foundation
 
 enum IORegValue {
     case bool(Bool)
     case int(Int64)
+    case uint(UInt64)  // unsigned values above Int64.max
     case float(Double)
     case string(String)
     case data([UInt8])
@@ -11,9 +12,16 @@ enum IORegValue {
     indirect case dict([String: IORegValue])
 }
 
+// Minimum text length when more than one trailing NUL was stripped. Keeps small
+// little-endian integers such as <64 00 00 00> from being read as the string "d".
+private let textThreshold = 3
+
 // Decode raw bytes as a UTF-8 string (null-terminated), or nil if binary
 func decodeBytesAsString(_ bytes: [UInt8]) -> String? {
-    let stripped = bytes.last == 0 ? Array(bytes.dropLast()) : bytes
+    // Fixed-width fields are NUL-padded, so strip every trailing NUL (see textThreshold).
+    var stripped = bytes
+    while stripped.last == 0 { stripped.removeLast() }
+    guard bytes.count - stripped.count <= 1 || stripped.count >= textThreshold else { return nil }
     guard !stripped.isEmpty,
           let str = String(bytes: stripped, encoding: .utf8),
           str.unicodeScalars.allSatisfy({ $0.value >= 32 || $0.value == 9 })
@@ -21,11 +29,12 @@ func decodeBytesAsString(_ bytes: [UInt8]) -> String? {
     return str
 }
 
-// Raw string value with no quotes or decoration — for scripting use and predicate comparisons
+// Raw string value with no quotes or decoration - for scripting use and predicate comparisons
 func rawString(_ value: IORegValue) -> String {
     switch value {
     case .bool(let b):   return b ? "true" : "false"
     case .int(let i):    return "\(i)"
+    case .uint(let u):   return "\(u)"
     case .float(let f):  return "\(f)"
     case .string(let s): return s
     case .data(let bytes):

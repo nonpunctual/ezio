@@ -1,4 +1,4 @@
-// Evaluator.swift — Evaluate a PathExpr against the IORegistry node tree
+// Evaluator.swift - Evaluate a PathExpr against the IORegistry node tree
 
 enum EvalResult {
     case nodes([NodeContext])

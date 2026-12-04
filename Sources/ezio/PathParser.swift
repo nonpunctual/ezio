@@ -1,4 +1,4 @@
-// PathParser.swift — Tokenize and parse XPath-style path expressions
+// PathParser.swift - Tokenize and parse XPath-style path expressions
 import Foundation
 
 // MARK: - AST types
@@ -31,7 +31,7 @@ enum Predicate {
     case nameContains(String)
     case propertyExists(String)
     case propertyEquals(String, String)
-    case position(Int)  // [n] — select nth child (1-based)
+    case position(Int)  // [n] - select nth child (1-based)
 }
 
 // MARK: - Errors
@@ -39,6 +39,7 @@ enum Predicate {
 enum PathError: Error, CustomStringConvertible {
     case empty
     case unexpectedCharacter(Character)
+    case unterminatedString
     case unexpectedToken(String)
     case expectedName
     case expectedStringValue
@@ -53,6 +54,7 @@ enum PathError: Error, CustomStringConvertible {
         switch self {
         case .empty:                    return "empty path"
         case .unexpectedCharacter(let c): return "unexpected character '\(c)'"
+        case .unterminatedString:       return "unterminated quoted string"
         case .unexpectedToken(let t):   return "unexpected token '\(t)'"
         case .expectedName:             return "expected a name or wildcard"
         case .expectedStringValue:      return "expected a string value"
@@ -152,7 +154,8 @@ private func tokenize(_ input: String) throws -> [Token] {
                 str.append(input[j])
                 j = input.index(after: j)
             }
-            if j < input.endIndex { j = input.index(after: j) }
+            guard j < input.endIndex else { throw PathError.unterminatedString }
+            j = input.index(after: j)
             tokens.append(.quotedString(str))
             i = j
         case " ", "\t":
@@ -229,7 +232,7 @@ struct PathParser {
             return try parseDoubleSlashRoot()
         case .identifier(let name), .quotedString(let name):
             advance()
-            // Bare name: discovery mode — matches name, class, and property keys.
+            // Bare name: discovery mode - matches name, class, and property keys.
             // Predicates filter the implicit search's own results (the evaluator applies
             // them directly to those matches); further steps navigate below each result.
             let preds = try parsePredicates()
@@ -243,7 +246,8 @@ struct PathParser {
                 implicitPredicates: preds
             )
         case .asterisk, .openBracket:
-            // Bare "*" or bare "[ClassName]" — wildcard recursive search in the default plane
+            // Bare "*" or bare "[ClassName]" - wildcard recursive search in the default plane
+            if case .asterisk? = current { advance() }
             let preds = try parsePredicates()
             let (more, propSel) = try parseMoreSteps()
             return PathExpr(
@@ -261,7 +265,7 @@ struct PathParser {
     // Called after consuming the opening /
     private mutating func parseAfterLeadingSlash() throws -> PathExpr {
         if atEnd {
-            // Just "/" — show default plane root
+            // Just "/" - show default plane root
             return PathExpr(plane: defaultPlane, steps: [], propertySelect: nil, isImplicitSearch: false)
         }
         switch current {
@@ -269,14 +273,14 @@ struct PathParser {
             advance()
             return try parseAfterPlane(first)
         case .identifier, .asterisk:
-            // /someName or /* — direct child of the default plane root
+            // /someName or /* - direct child of the default plane root
             let step = try parseNameOrWildcard(recursive: false)
             var steps = [step]
             let (more, propSel) = try parseMoreSteps()
             steps += more
             return PathExpr(plane: defaultPlane, steps: steps, propertySelect: propSel, isImplicitSearch: false)
         case .at:
-            // /@prop — property on the default plane root
+            // /@prop - property on the default plane root
             let p = try parseAtProperty()
             return PathExpr(plane: defaultPlane, steps: [], propertySelect: p, isImplicitSearch: false)
         default:
@@ -330,7 +334,7 @@ struct PathParser {
             case .slash:
                 advance()
                 if case .at? = current {
-                    // /@prop — terminal property selector
+                    // /@prop - terminal property selector
                     let p = try parseAtProperty()
                     return (steps, p)
                 } else if !atEnd {
@@ -359,7 +363,7 @@ struct PathParser {
             let preds = try parsePredicates()
             return recursive ? .recursive(.name(n), preds) : .direct(.name(n), preds)
         case .openBracket:
-            // [ClassName] with no preceding name/wildcard — treat as wildcard + class predicate
+            // [ClassName] with no preceding name/wildcard - treat as wildcard + class predicate
             let preds = try parsePredicates()
             return recursive ? .recursive(.wildcard, preds) : .direct(.wildcard, preds)
         default:
@@ -438,13 +442,16 @@ struct PathParser {
 
         case .identifier(let s):
             advance()
-            if let n = Int(s), n >= 1 { return .position(n) }
-            // [ClassName] shorthand — bare name in brackets means class match
+            if let n = Int(s) {
+                guard n >= 1 else { throw PathError.invalidPredicate("position must be 1 or greater") }
+                return .position(n)
+            }
+            // [ClassName] shorthand - bare name in brackets means class match
             return .classEquals(s)
 
         case .quotedString(let s):
             advance()
-            // ["ClassName"] shorthand — quoted name in brackets means class match
+            // ["ClassName"] shorthand - quoted name in brackets means class match
             return .classEquals(s)
 
         default:

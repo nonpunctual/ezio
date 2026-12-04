@@ -1,4 +1,4 @@
-// Output.swift — Format and print evaluation results
+// Output.swift - Format and print evaluation results
 
 import Foundation
 
@@ -57,7 +57,7 @@ func renderResult(_ result: EvalResult, showProperties: Bool, showChildren: Bool
 
 // MARK: - Shared formatting helpers
 
-// UInt64-safe hex formatting — %x reads a 32-bit value and truncates ids above 2^32.
+// UInt64-safe hex formatting - %x reads a 32-bit value and truncates ids above 2^32.
 func idHex(_ id: UInt64) -> String {
     String(format: "0x%llx", id)
 }
@@ -128,20 +128,30 @@ private func renderChildTree(_ nodes: [IORegNode], indent: Int) {
 
 // MARK: - Value formatting
 
+// Escapes backslash, double quote and control whitespace so a quoted value stays on one line.
+private func escapeForDisplay(_ s: String) -> String {
+    s.replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "\"", with: "\\\"")
+        .replacingOccurrences(of: "\n", with: "\\n")
+        .replacingOccurrences(of: "\r", with: "\\r")
+        .replacingOccurrences(of: "\t", with: "\\t")
+}
+
 func formatValue(_ value: IORegValue, indent: Int) -> String {
     switch value {
     case .bool(let b):
         return b ? "true" : "false"
     case .int(let i):
         return "\(i)"
+    case .uint(let u):
+        return "\(u)"
     case .float(let f):
         return "\(f)"
     case .string(let s):
-        let escaped = s.replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\""
+        return "\"\(escapeForDisplay(s))\""
     case .data(let bytes):
         if bytes.isEmpty { return "<empty>" }
-        if let str = decodeBytesAsString(bytes) { return "\"\(str)\"" }
+        if let str = decodeBytesAsString(bytes) { return "\"\(escapeForDisplay(str))\"" }
         let hex = bytes.prefix(16).map { String(format: "%02x", $0) }.joined(separator: " ")
         if bytes.count > 16 {
             return "<\(hex) ...> (\(bytes.count) bytes)"

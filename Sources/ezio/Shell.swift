@@ -1,4 +1,4 @@
-// Shell.swift — Interactive REPL mode (like dscl / scutil)
+// Shell.swift - Interactive REPL mode (like dscl / scutil)
 import Foundation
 
 // MARK: - State
@@ -76,16 +76,16 @@ func runInteractive(planeLoader: (String) throws -> IORegNode) {
             cmdInfo(node)
 
         case "read":
-            guard let node = state.currentNode else { print("  (at IORegistry root — cd into a plane first)"); continue }
+            guard let node = state.currentNode else { print("  (at IORegistry root - cd into a plane first)"); continue }
             cmdRead(node)
 
         case "get":
-            guard let node = state.currentNode else { print("  (at IORegistry root — cd into a plane first)"); continue }
+            guard let node = state.currentNode else { print("  (at IORegistry root - cd into a plane first)"); continue }
             guard let key = arg else { print("usage: get <key>"); continue }
             cmdGet(key, node: node)
 
         case "keys":
-            guard let node = state.currentNode else { print("  (at IORegistry root — cd into a plane first)"); continue }
+            guard let node = state.currentNode else { print("  (at IORegistry root - cd into a plane first)"); continue }
             let keys = node.properties.keys.sorted()
             if keys.isEmpty { print("  (no properties)") }
             else { keys.forEach { print("  \($0)") } }
@@ -106,7 +106,7 @@ func runInteractive(planeLoader: (String) throws -> IORegNode) {
             break outerLoop
 
         default:
-            print("unknown command '\(cmd)' — type 'help' for commands")
+            print("unknown command '\(cmd)' - type 'help' for commands")
         }
     }
 }
@@ -122,23 +122,26 @@ private func cmdCD(_ target: String, state: inout ShellState, planeLoader: (Stri
 
     switch state.level {
     case .registry:
-        // At IORegistry root — target must be a plane name or index
+        // At IORegistry root - target must be a plane name or index
         let planeName: String?
-        if let i = Int(target), i >= 1 && i <= planeOrder.count {
-            planeName = planeOrder[i - 1]
-        } else if knownPlanes.contains(target) {
+        if knownPlanes.contains(target) {
             planeName = target
-        } else if let match = planeOrder.first(where: { $0.lowercased().hasPrefix(target.lowercased()) }) {
-            planeName = match
+        } else if let i = Int(target), i >= 1 && i <= planeOrder.count {
+            planeName = planeOrder[i - 1]
         } else {
-            planeName = nil
+            let matches = prefixMatches(target, in: planeOrder)
+            if matches.count > 1 {
+                print("ambiguous plane '\(target)' - matches: \(matches.map { planeOrder[$0] }.joined(separator: ", "))")
+                return
+            }
+            planeName = matches.first.map { planeOrder[$0] }
         }
         guard let name = planeName else {
-            print("unknown plane '\(target)' — type 'ls' to see planes")
+            print("unknown plane '\(target)' - type 'ls' to see planes")
             return
         }
         do {
-            print("  loading \(name)…")
+            print("  loading \(name)...")
             let root = try planeLoader(name)
             state.level = .plane(name: name, root: root, stack: [])
         } catch {
@@ -157,28 +160,45 @@ private func cmdCD(_ target: String, state: inout ShellState, planeLoader: (Stri
         }
         let current = stack.last ?? root
         let children = current.children
+        // Resolution order: exact name, then number, then unique prefix.
+        // An exact name wins so a child literally named "1" stays reachable.
+        if let child = children.first(where: { $0.name == target }) {
+            stack.append(child)
+            state.level = .plane(name: name, root: root, stack: stack)
+            return
+        }
         if let i = Int(target) {
             let idx = i - 1
             guard idx >= 0 && idx < children.count else {
-                print("index \(i) out of range (1–\(children.count))")
+                print("index \(i) out of range (1-\(children.count))")
                 return
             }
             stack.append(children[idx])
             state.level = .plane(name: name, root: root, stack: stack)
             return
         }
-        if let child = children.first(where: { $0.name == target }) {
-            stack.append(child)
+        let matches = prefixMatches(target, in: children.map { $0.name })
+        if matches.count == 1 {
+            stack.append(children[matches[0]])
             state.level = .plane(name: name, root: root, stack: stack)
             return
         }
-        if let child = children.first(where: { $0.name.lowercased().hasPrefix(target.lowercased()) }) {
-            stack.append(child)
-            state.level = .plane(name: name, root: root, stack: stack)
+        if matches.count > 1 {
+            print("ambiguous '\(target)' - \(matches.count) matches (use the number):")
+            for idx in matches.prefix(10) {
+                print(foldedChildLine(index: idx + 1, child: children[idx]))
+            }
+            if matches.count > 10 { print("  ... and \(matches.count - 10) more") }
             return
         }
         print("no child named '\(target)'")
     }
+}
+
+// Indices of names that start with `target`, case-insensitive.
+private func prefixMatches(_ target: String, in names: [String]) -> [Int] {
+    let lowered = target.lowercased()
+    return names.indices.filter { names[$0].lowercased().hasPrefix(lowered) }
 }
 
 // MARK: - Inspection

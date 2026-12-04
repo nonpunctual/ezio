@@ -1,4 +1,4 @@
-// IORegParser.swift — Parse ioreg plist output into an IORegNode tree
+// IORegParser.swift - Parse ioreg plist output into an IORegNode tree
 import Foundation
 import CoreFoundation
 
@@ -62,7 +62,7 @@ private func parseNode(_ dict: [String: Any]) throws -> IORegNode {
 }
 
 private func parseValue(_ value: Any) -> IORegValue {
-    // Bool must be checked before Int — NSNumber bridges both, use CF type ID to distinguish
+    // Bool must be checked before Int - NSNumber bridges both, use CF type ID to distinguish
     if let num = value as? NSNumber {
         if CFGetTypeID(num) == CFBooleanGetTypeID() {
             return .bool(num.boolValue)
@@ -70,6 +70,9 @@ private func parseValue(_ value: Any) -> IORegValue {
         let t = String(cString: num.objCType)
         if t == "f" || t == "d" {
             return .float(num.doubleValue)
+        }
+        if t == "Q" && num.uint64Value > UInt64(Int64.max) {
+            return .uint(num.uint64Value)
         }
         return .int(num.int64Value)
     }

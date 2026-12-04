@@ -1,4 +1,4 @@
-// IORegLoader.swift — Spawn ioreg or read stdin
+// IORegLoader.swift - Spawn ioreg or read stdin
 import Foundation
 
 // MARK: - Plane registry

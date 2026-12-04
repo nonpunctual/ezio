@@ -34,7 +34,7 @@ Requires macOS 13+ and Swift 5.9+.
 ## Usage
 
 ```sh
-ezio [<path>] [-i] [-P] [-C] [-F] [-p] [-S] [-h] 
+ezio [<path>] [-i] [-P] [-C] [-F] [-p] [-S] [--stdin] [--version] [-h]
 
 ARGUMENTS:
 
@@ -48,15 +48,20 @@ OPTIONS:
   -F, --fold              Show folded, enumerated child nodes
   -p, --properties        Show properties bag
   -S, --string            Extract raw value without breadcrumbs
+      --stdin             Read ioreg -a -l -p <plane> plist output from stdin,
+                          as the plane named in the path (default IOService)
+      --version           Show the version
   -h, --help              Show help information
 ```
+
+`ezio` reads stdin only when `--stdin` is given, so it never consumes input meant for a surrounding script. The plane named in the path labels the piped data: `ioreg -a -l -p IOUSB | ezio '/IOUSB//Name' --stdin`.
 
 ### Interactive shell commands
 
 | Command | Description |
 |---|---|
 | `ls` | list children (numbered) |
-| `cd <name\|number>` | enter child node or plane |
+| `cd <name\|number>` | enter child node or plane: an exact name wins, then a number, then a unique name prefix (case-insensitive); an ambiguous prefix lists the matches |
 | `cd ..` | go up one level |
 | `cd /` | return to IORegistry root |
 | `info` | current node identity |
@@ -71,7 +76,7 @@ OPTIONS:
 
 | Syntax | Function |
 |---|---|
-| `ezio Name` | recursive search — matches name, class, or property key |
+| `ezio Name` | recursive search - matches name, class, or property key |
 | `/IOService` | select a plane |
 | `/IOService/J516sAP` | navigate by node name |
 | `/IOService//Name` | recursive search by name (strict) |
@@ -82,7 +87,7 @@ OPTIONS:
 | `/IOService//[contains(@class,"x")]` | substring match on class |
 | `/IOService//[@id=0x...]` | match by registry ID |
 | `/IOService//Node/@key` | select a property value |
-| `/IOService//Node/[n]` | select the nth child by node number - index starts at 1 |
+| `/IOService//Node/[n]` | select the nth child by node number - index starts at 1; `[0]` and negative numbers are an error |
 
 ## Methodology
 
@@ -92,7 +97,7 @@ The best way to use `ezio` is in a 2-phase workflow:
 
 ### DISCOVER
 
-Find the strings you need — 3 ways.
+Find the strings you need - 3 ways.
 
 **1. Interactive shell** - best for exploration, like `dscl` or `scutil`:
 
@@ -111,9 +116,9 @@ ezio AppleSmartBattery -p -C -F     # find node + properties + folded, enumerate
 ezio AppleRawBatteryVoltage         # find any node that has this key
 ```
 
-- `-p` — full properties bag of the matched node.
-- `-C` — full recursive children tree below the matched node.
-- `-C -F` — folded, enumerated list of children showing how many children each node has.
+- `-p` - full properties bag of the matched node.
+- `-C` - full recursive children tree below the matched node.
+- `-C -F` - folded, enumerated list of children showing how many children each node has.
 
 Names with characters other than letters, digits, `_` `-` `.` `:` (e.g. spaces or parentheses, as in `RTBuddy(SMC)`) must be quoted: `ezio '"RTBuddy(SMC)"'`
 
@@ -146,7 +151,9 @@ ezio '/IOService//J516sAP/[3]' -p               # show properties of the 3rd chi
 MacBook Pro (16-inch, Nov 2023)
 ```
 
-The `-S` flag prints the raw value with no formatting. It requires a property key match - either a `/@key` selector in the path, or a bare search term that matches on a property key. Using `-S` on a name/class-only match is an error. `ezio` converts data values stored in the IORegistry as raw bytes to plain text.
+The `-S` flag prints the raw value with no formatting. It requires a property key match - either a `/@key` selector in the path, or a bare search term that matches on a property key. Using `-S` on a name/class-only match is an error. `ezio` converts data values stored in the IORegistry as raw bytes to plain text. Fixed-width fields padded with trailing NUL bytes (such as `serial-number` or `model-number`) are converted too. Unsigned 64-bit values print in full.
+
+When nothing matches, `ezio` writes `No matches found.` to stderr and exits with status 1, so `value="$(ezio key -S)"` stays empty on a miss. An unterminated quote in a path is an error.
 
 ## More examples
 
@@ -160,7 +167,7 @@ IORegistry> ls
     5  IOAudio
     6  IOFireWire
 IORegistry> cd IOService
-  loading IOService…
+  loading IOService...
 IOService> ls
     1  J516sAP                                   <IOPlatformExpertDevice>  (8 children)
 IOService> cd J516sAP
@@ -186,16 +193,16 @@ IOService/J516sAP> read
   device-tree-tag: "EmbeddedDeviceTrees-11156.81.3"
   device_type: "bootrom"
   manufacturer: "Apple Inc."
-  mlb-serial-number: <46 56 39 39 38 31 33 30 46 31 59 30 30 30 30 48 ...> (32 bytes)
+  mlb-serial-number: "FV0000000000000AB"
   model: "Mac15,7"
   model-config: "ICT;MoPED=0xDEE20C1D51321D3211724D3342F1D3B628F6C7C7"
-  model-number: <4d 52 59 34 31 00 00 00 00 00 00 00 00 00 00 00 ...> (32 bytes)
+  model-number: "MRY41"
   name: "device-tree"
-  platform-name: <54 16 70 33 39 00 00 00 00 00 00 00 00 00 00 00 ...> (32 bytes)
-  region-info: <8c 1c 2c 31 00 00 00 00 00 00 00 00 00 00 00 00 ...> (32 bytes)
-  regulatory-model-number: <41 32 39 38 31 00 00 00 00 00 00 00 00 00 00 00 ...> (32 bytes)
+  platform-name: "t6031"
+  region-info: "LL/A"
+  regulatory-model-number: "A2991"
   secure-root-prefix: "md"
-  serial-number: <48 34 45 31 59 59 54 4e 36 4c 00 00 00 00 00 00 ...> (32 bytes)
+  serial-number: "Z4W9WXVN5X"
   target-sub-type: "J516sAP"
   target-type: "J516s"
   time-stamp: "Wed Jan 28 20:41:33 PST 2026"
